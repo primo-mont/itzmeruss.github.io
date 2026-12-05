@@ -19,3 +19,55 @@ function renderSample(){const s=activeSamples[activeIndex], img=s.querySelector(
 document.querySelectorAll('.sample').forEach(s=>s.addEventListener('click',()=>{opener=s;activeSamples=[...document.querySelectorAll('.sample')].filter(x=>x.dataset.gallery===s.dataset.gallery);activeIndex=activeSamples.indexOf(s);renderSample();lightbox.showModal();document.querySelector('#lightbox-close').focus();}));
 function stepSample(n){const next=activeIndex+n;if(next>=0&&next<activeSamples.length){activeIndex=next;renderSample();}}
 lbPrev.addEventListener('click',()=>stepSample(-1));lbNext.addEventListener('click',()=>stepSample(1));document.querySelector('#lightbox-close').addEventListener('click',()=>lightbox.close());lightbox.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'){e.preventDefault();stepSample(-1);}if(e.key==='ArrowRight'){e.preventDefault();stepSample(1);}});lightbox.addEventListener('close',()=>{if(opener)opener.focus();});lightbox.addEventListener('click',e=>{if(e.target===lightbox){const r=lightbox.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)lightbox.close();}});
+
+// V4.1: scroll effects. No content is hidden while waiting for the observer.
+(function initEditorialMotion(){
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const progress=document.createElement('div');
+  progress.className='scroll-progress';
+  progress.setAttribute('aria-hidden','true');
+  document.body.append(progress);
+  let scheduled=false;
+  function updateProgress(){
+    const max=document.documentElement.scrollHeight-window.innerHeight;
+    const fraction=max>0?Math.max(0,Math.min(1,window.scrollY/max)):0;
+    progress.style.transform=`scaleX(${fraction})`;
+    scheduled=false;
+  }
+  function queueProgress(){if(!scheduled){scheduled=true;requestAnimationFrame(updateProgress);}}
+  window.addEventListener('scroll',queueProgress,{passive:true});
+  window.addEventListener('resize',queueProgress,{passive:true});
+  window.addEventListener('load',queueProgress,{once:true});
+  document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',queueProgress));
+  queueProgress();
+  if(!('IntersectionObserver' in window))return;
+  const targets=[...document.querySelectorAll('.hero-copy,.hero-art,.metrics,.section-head,.gallery-heading,.sample,.service-title,.service-grid article,.about > div,.experience-grid article,.tool-grid article,.certificate,.steps article,.contact-banner,.contact-info')];
+  const seen=new WeakSet();
+  let observer;
+  function stopMotion(){
+    if(observer)observer.disconnect();
+    targets.forEach(el=>{el.classList.remove('ir-enter','ir-side');el.style.removeProperty('--ir-delay');});
+  }
+  function startMotion(){
+    stopMotion();
+    if(reduced.matches)return;
+    observer=new IntersectionObserver(entries=>{
+      entries.forEach(entry=>{
+        const el=entry.target;
+        if(!entry.isIntersecting||seen.has(el))return;
+        seen.add(el);observer.unobserve(el);
+        if(el.matches(':focus-within')||el.matches(':focus-visible'))return;
+        const siblings=[...el.parentElement.children].filter(s=>targets.includes(s));
+        const order=Math.max(0,siblings.indexOf(el));
+        el.style.setProperty('--ir-delay',`${Math.min(order,3)*65}ms`);
+        if(el.matches('.hero-art,.about-art,.contact-info'))el.classList.add('ir-side');
+        el.classList.add('ir-enter');
+        el.addEventListener('animationend',()=>{el.classList.remove('ir-enter','ir-side');el.style.removeProperty('--ir-delay');},{once:true});
+      });
+    },{threshold:0.08});
+    targets.forEach(el=>{if(!seen.has(el))observer.observe(el);});
+  }
+  startMotion();
+  if(reduced.addEventListener)reduced.addEventListener('change',startMotion);
+  else if(reduced.addListener)reduced.addListener(startMotion);
+})();
